@@ -152,16 +152,6 @@ final class PluginsTest extends TestCase
         $this->assertSame([['q', 'nike'], ['max_results', '5']], $this->query(1));
     }
 
-    public function testShopeeSearchAndProduct(): void
-    {
-        $client = $this->client();
-        $client->shopeeSearch('lego', ['country' => 'my', 'sort' => 'sales', 'min_price' => 10]);
-        $client->shopeeProduct(null, ['shop_id' => '442800909', 'item_id' => '40270108836', 'country' => 'sg']);
-        $this->assertSame([['q', 'lego'], ['country', 'my'], ['sort', 'sales'], ['min_price', '10']], $this->query());
-        $this->assertStringContainsString('/marketplace/shopee-product?', $this->urls[1]);
-        $this->assertSame([['shop_id', '442800909'], ['item_id', '40270108836'], ['country', 'sg']], $this->query(1));
-    }
-
     public function testTaobaoSearchAndProduct(): void
     {
         $client = $this->client();
