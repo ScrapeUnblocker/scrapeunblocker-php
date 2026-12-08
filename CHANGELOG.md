@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.24.0 (2026-12-08)
+
+- New `screenshot($url, ['full_page' => ..., 'format' => ..., 'proxy_country' => ..., 'steps' => ..., 'session' => ...])` for the API's `screenshot` parameter: the page is rendered in a real browser (desktop window) and photographed after it loads and after your `steps`. It returns a `Screenshot` with the image bytes on `data` (a binary string), `contentType`, `format` (`png` or `jpeg`, read from the Content-Type), `width` and `height` (`X-Screenshot-Width` / `-Height`, `null` when not sent), `clipped` (a full page taller than 16,000 px was cut there), `originStatus`, `sessionChanged` and `save($path)`, which writes the file. `'full_page' => true` captures the whole scrollable page instead of the visible window; `'format'` is `png` (default) or `jpeg` (`jpg` is read as `jpeg`, anything else throws before the call is sent), and a PNG over 10 MB comes back as a JPEG. Billed like an HTML call. A blocked page throws `BlockedException` and a page whose screenshot could not be taken throws `ServerException` (HTTP 502), neither billed; bad parameters or a failed step throw `ValidationException` (422). When the target itself answers 404 or 410, the image of its not-found page is returned with `originStatus` set (billed) instead of throwing `TargetNotFoundException`. The API gives a screenshot call up to 90 seconds; the client's default 180 s timeout covers it.
+
+No breaking changes.
+
 ## 0.23.0 (2026-12-08)
 
 - Removed `shopeeSearch` and `shopeeProduct`: the API deactivated the Shopee plugin on 2026-12-08, and `/marketplace/shopee-search` and `/marketplace/shopee-product` now answer 410 Gone (not billed).

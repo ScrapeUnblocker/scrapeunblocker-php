@@ -22,6 +22,7 @@ use ScrapeUnblocker\Exception\PaymentRequiredException;
 use ScrapeUnblocker\Exception\QuotaExceededException;
 use ScrapeUnblocker\Exception\RateLimitException;
 use ScrapeUnblocker\Exception\ScrapeUnblockerException;
+use ScrapeUnblocker\Exception\ServerException;
 use ScrapeUnblocker\Exception\TargetNotFoundException;
 use ScrapeUnblocker\Exception\UnsupportedContentException;
 use ScrapeUnblocker\Exception\UpstreamOutageException;
@@ -29,6 +30,7 @@ use ScrapeUnblocker\Exception\ValidationException;
 use ScrapeUnblocker\PageResult;
 use ScrapeUnblocker\PageWithHeaders;
 use ScrapeUnblocker\ParsedPage;
+use ScrapeUnblocker\Screenshot;
 
 final class ClientTest extends TestCase
 {
@@ -941,6 +943,179 @@ final class ClientTest extends TestCase
         ];
     }
 
+    private const PNG = "\x89PNG\r\n\x1a\n\x01\x02\x03";
+    private const JPEG = "\xff\xd8\xff\xe0\x04\x05\x06";
+
+    public function testScreenshotReturnsThePngAndSendsOnlyScreenshotByDefault(): void
+    {
+        $client = $this->client([[
+            'status' => 200,
+            'body' => self::PNG,
+            'headers' => ['Content-Type' => 'image/png', 'X-Screenshot-Width' => '1280', 'X-Screenshot-Height' => '720'],
+        ]]);
+        $shot = $client->screenshot('https://example.com');
+
+        $this->assertInstanceOf(Screenshot::class, $shot);
+        $this->assertSame(self::PNG, $shot->data);
+        $this->assertSame('image/png', $shot->contentType);
+        $this->assertSame('png', $shot->format);
+        $this->assertSame(1280, $shot->width);
+        $this->assertSame(720, $shot->height);
+        $this->assertFalse($shot->clipped);
+        $this->assertNull($shot->originStatus);
+        $this->assertFalse($shot->sessionChanged);
+        $this->assertStringContainsString('/getPageSource?', $this->urls[0]);
+        $query = $this->query($this->urls[0]);
+        ksort($query);
+        $this->assertSame(['screenshot' => 'true', 'url' => 'https://example.com'], $query);
+    }
+
+    public function testScreenshotSendsFullPageFormatCountryStepsAndSession(): void
+    {
+        $client = $this->client([[
+            'status' => 200,
+            'body' => self::JPEG,
+            'headers' => [
+                'Content-Type' => 'image/jpeg',
+                'X-Screenshot-Width' => '1280',
+                'X-Screenshot-Height' => '16000',
+                'X-Screenshot-Clipped' => 'true',
+                'X-Session-Changed' => 'true',
+            ],
+        ]]);
+        $steps = [['action' => 'click', 'selector' => '#accept-cookies'], ['action' => 'wait', 'value' => 500]];
+        $shot = $client->screenshot('https://example.com/long', [
+            'full_page' => true,
+            'format' => 'jpg',
+            'proxy_country' => 'DE',
+            'steps' => $steps,
+            'session' => 'shots-1',
+        ]);
+
+        $this->assertSame('jpeg', $shot->format);
+        $this->assertSame(self::JPEG, $shot->data);
+        $this->assertSame(16000, $shot->height);
+        $this->assertTrue($shot->clipped);
+        $this->assertTrue($shot->sessionChanged);
+        $query = $this->query($this->urls[0]);
+        $this->assertSame('true', $query['screenshot']);
+        $this->assertSame('true', $query['screenshot_full_page']);
+        $this->assertSame('jpeg', $query['screenshot_format']);
+        $this->assertSame('DE', $query['proxy_country']);
+        $this->assertSame($steps, json_decode($query['steps'], true));
+        $this->assertSame('shots-1', $query['session']);
+    }
+
+    public function testScreenshotFormatComesFromTheContentType(): void
+    {
+        // A PNG over 10 MB comes back as a JPEG.
+        $client = $this->client([['status' => 200, 'body' => self::JPEG, 'headers' => ['content-type' => 'image/jpeg']]]);
+        $shot = $client->screenshot('https://example.com', ['full_page' => true]);
+
+        $this->assertSame('jpeg', $shot->format);
+        $this->assertNull($shot->width);
+        $this->assertNull($shot->height);
+    }
+
+    public function testScreenshotRejectsAnUnknownFormatBeforeTheCall(): void
+    {
+        $client = $this->client([]);
+        try {
+            $client->screenshot('https://example.com', ['format' => 'gif']);
+            $this->fail('expected ScrapeUnblockerException');
+        } catch (ScrapeUnblockerException $e) {
+            $this->assertNotInstanceOf(ApiException::class, $e);
+            $this->assertSame([], $this->urls);
+        }
+    }
+
+    /**
+     * @dataProvider targetStatuses
+     */
+    public function testScreenshotReturnsTheTargetsOwnNotFoundPageAsAnImage(int $status): void
+    {
+        $client = $this->client([[
+            'status' => $status,
+            'body' => self::PNG,
+            'headers' => ['Content-Type' => 'image/png', 'X-Origin-Status' => (string) $status],
+        ]]);
+        $shot = $client->screenshot('https://example.com/gone');
+
+        $this->assertSame($status, $shot->originStatus);
+        $this->assertSame('png', $shot->format);
+        $this->assertSame(self::PNG, $shot->data);
+        $this->assertCount(1, $this->urls);
+    }
+
+    public function testScreenshotKeepsANotFoundThatIsNotAnImageAnError(): void
+    {
+        $client = $this->client([['status' => 404, 'body' => 'Not Found']]);
+        $this->expectException(NotFoundException::class);
+        $client->screenshot('https://example.com');
+    }
+
+    public function testScreenshot502ThrowsServerExceptionNotImageBytes(): void
+    {
+        $body = 'The page loaded, but its screenshot could not be taken. Not billed.';
+        $client = $this->client(
+            [['status' => 502, 'body' => $body, 'headers' => ['Content-Type' => 'text/plain']]],
+            ['max_retries' => 0],
+        );
+        try {
+            $client->screenshot('https://example.com');
+            $this->fail('expected ServerException');
+        } catch (ServerException $e) {
+            $this->assertSame(502, $e->statusCode);
+            $this->assertSame($body, $e->body);
+        }
+    }
+
+    public function testScreenshot422SurfacesAsValidationException(): void
+    {
+        $body = json_encode(['error' => 'step_failed', 'step_index' => 0, 'action' => 'click', 'reason' => 'selector not found']);
+        $client = $this->client([['status' => 422, 'body' => $body]]);
+        try {
+            $client->screenshot('https://example.com', ['steps' => [['action' => 'click', 'selector' => '#missing']]]);
+            $this->fail('expected ValidationException');
+        } catch (ValidationException $e) {
+            $this->assertSame('step_failed', json_decode((string) $e->body, true)['error']);
+        }
+    }
+
+    public function testScreenshot403ThrowsBlocked(): void
+    {
+        $client = $this->client([['status' => 403, 'body' => 'Blocked']]);
+        $this->expectException(BlockedException::class);
+        $client->screenshot('https://example.com');
+    }
+
+    public function testScreenshotRefusesA200ThatIsNotAnImage(): void
+    {
+        $client = $this->client([['status' => 200, 'body' => '<html>hi</html>', 'headers' => ['Content-Type' => 'text/html']]]);
+        $this->expectException(ScrapeUnblockerException::class);
+        $client->screenshot('https://example.com');
+    }
+
+    public function testScreenshotSaveWritesTheFile(): void
+    {
+        $client = $this->client([['status' => 200, 'body' => self::PNG, 'headers' => ['Content-Type' => 'image/png']]]);
+        $shot = $client->screenshot('https://example.com');
+        $path = tempnam(sys_get_temp_dir(), 'su-shot-');
+        try {
+            $shot->save($path);
+            $this->assertSame(self::PNG, file_get_contents($path));
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function testScreenshotSaveThrowsWhenTheFileCannotBeWritten(): void
+    {
+        $shot = new Screenshot(self::PNG, 'image/png', 'png', null, null, false, null);
+        $this->expectException(ScrapeUnblockerException::class);
+        $shot->save(sys_get_temp_dir() . '/no-such-dir-' . bin2hex(random_bytes(4)) . '/page.png');
+    }
+
     public function testSessionIsSentOnlyWhenGiven(): void
     {
         foreach ($this->sessionCalls() as $name => [$call, $body]) {
@@ -996,5 +1171,6 @@ final class ClientTest extends TestCase
         $this->assertFalse(ParsedPage::fromArray(['data' => []])->sessionChanged);
         $this->assertFalse(PageWithHeaders::fromArray(['html' => 'x'])->sessionChanged);
         $this->assertFalse(CapturedPage::fromArray(['html' => 'x'])->sessionChanged);
+        $this->assertFalse((new Screenshot('', 'image/png', 'png', null, null, false, null))->sessionChanged);
     }
 }

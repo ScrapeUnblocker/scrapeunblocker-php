@@ -350,8 +350,8 @@ IP while the session is in use; it expires after 10 minutes without calls and
 belongs to your API key only. The id is 1-64 letters, digits, `_`, `.` or `-`
 (anything else is a `ValidationException`). It works with every option of the
 page methods: `getPageSource()`, `getMarkdown()`, `listElements()`,
-`getParsed()`, `getPageWithCookies()`, `getPageWithHeaders()` and
-`getPageWithXhr()`.
+`getParsed()`, `getPageWithCookies()`, `getPageWithHeaders()`,
+`getPageWithXhr()` and `screenshot()`.
 
 ```php
 $first = $su->getPageWithHeaders('https://example.com/cart', ['session' => 'cart-42']);
@@ -369,10 +369,47 @@ different `proxy_country` than the session's gets a new IP in that country
 (flagged).
 
 `sessionChanged` is on the result objects of `getParsed()`,
-`getPageWithCookies()`, `getPageWithHeaders()` and `getPageWithXhr()`.
+`getPageWithCookies()`, `getPageWithHeaders()`, `getPageWithXhr()` and
+`screenshot()`.
 `getPageSource()` and `getMarkdown()` return a plain string and `listElements()`
 an array, which cannot carry it: use one of those methods when you need to know
 whether the IP changed.
+
+## Screenshots
+
+`screenshot()` renders the page in a real browser (desktop window) and returns
+an image of it, taken after the page loads and after your `steps`, so steps can
+close a cookie banner or open a tab first.
+
+```php
+$shot = $su->screenshot('https://books.toscrape.com/');
+$shot->save('books.png');
+echo $shot->format, ' ', $shot->width, 'x', $shot->height, "\n"; // png 1280x720
+
+$page = $su->screenshot('https://en.wikipedia.org/wiki/Web_scraping', [
+    'full_page' => true,  // the whole scrollable page, not just the window
+    'format' => 'jpeg',   // 'png' (default, lossless) or 'jpeg' (smaller)
+    'steps' => [['action' => 'wait', 'value' => 1000]],
+]);
+if ($page->clipped) {
+    echo "taller than 16,000 px, cut there\n";
+}
+```
+
+The `Screenshot` has the image bytes on `data` (a binary string),
+`contentType`, `format` (`png` or `jpeg`), `width` and `height` in pixels,
+`clipped`, `originStatus`, `sessionChanged` and `save($path)`. A PNG over 10 MB
+comes back as a JPEG, so read `format` rather than assuming the one you asked
+for. It takes `proxy_country`, `steps` and `session` like the other page
+methods.
+
+A screenshot is billed like an HTML call. A blocked page throws
+`BlockedException` and a page whose screenshot could not be taken throws
+`ServerException` (HTTP 502); neither is billed. When the target answers 404 or
+410 itself, you still get the image of its not-found page, with `originStatus`
+set to that status (billed), instead of a `TargetNotFoundException`. The API
+gives a screenshot call up to 90 seconds, which the client's default `timeout`
+(180 s) covers; if you lowered it, keep it above 120 s.
 
 ## Images
 
@@ -440,7 +477,7 @@ try {
 | `ValidationException` | 422 | Missing or wrong-typed parameter; `$body` holds the `detail` array |
 | `RateLimitException` | 429 | Too many requests |
 | `UpstreamOutageException` | 503 | The target origin is down |
-| `ServerException` | 5xx | Unexpected server error, including a 504 upstream timeout |
+| `ServerException` | 5xx | Unexpected server error, including a 504 upstream timeout and a 502 when a page's screenshot could not be taken (not billed) |
 | `TimeoutException` | - | This client gave up locally before the API answered |
 | `ConnectionException` | - | Could not reach the API |
 

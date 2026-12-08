@@ -40,7 +40,7 @@ final class Client
     use PluginsTrait;
 
     private const DEFAULT_BASE_URL = 'https://api.scrapeunblocker.com';
-    private const VERSION = '0.23.0';
+    private const VERSION = '0.24.0';
     private const API_KEY_HEADER = 'x-scrapeunblocker-key';
     private const RETRYABLE = [429, 502, 503, 504];
 
@@ -325,6 +325,54 @@ final class Client
         ]);
 
         return CapturedPage::fromArray($this->decodeJson($response['body']), $response['sessionChanged']);
+    }
+
+    /**
+     * Take a screenshot of the rendered page and return the image.
+     *
+     * The page is rendered in a real browser (desktop window) and photographed
+     * after it loads and after the 'steps' (same format as getPageSource()), so
+     * steps can close a cookie banner or open a tab first. Options:
+     * 'full_page' => true captures the whole scrollable page instead of the
+     * visible window (cut at 16,000 px, see ->clipped); 'format' is 'png'
+     * (default, lossless) or 'jpeg' (smaller; 'jpg' is read as 'jpeg', any
+     * other value throws before the call is sent). A PNG over 10 MB comes back
+     * as a JPEG, so read ->format. 'proxy_country', 'steps' and 'session' work
+     * as in getPageSource(); ->sessionChanged says whether the session's IP
+     * changed on this call.
+     *
+     * ```php
+     * $shot = $su->screenshot('https://example.com', ['full_page' => true, 'format' => 'jpeg']);
+     * $shot->save('example.jpg');
+     * echo $shot->width, 'x', $shot->height;
+     * ```
+     *
+     * Billed like an HTML call. A blocked page throws BlockedException and a
+     * page whose screenshot could not be taken throws ServerException (HTTP
+     * 502); neither is billed. Bad parameters or a failed step throw a
+     * ValidationException (HTTP 422; a step failure's body holds the
+     * step_failed JSON). When the target page itself answers 404 or 410, the
+     * image of its not-found page is returned with ->originStatus set (billed)
+     * instead of throwing TargetNotFoundException. The API gives a screenshot
+     * call up to 90 seconds, so keep the client's 'timeout' above 120 s (the
+     * default is 180 s).
+     *
+     * @param array{full_page?:bool,format?:string,proxy_country?:string,steps?:list<array<string,mixed>>,session?:string} $options
+     */
+    public function screenshot(string $url, array $options = []): Screenshot
+    {
+        $format = $this->screenshotFormat($options['format'] ?? null);
+        $response = $this->request('/getPageSource', [
+            'url' => $url,
+            'screenshot' => true,
+            'screenshot_full_page' => ($options['full_page'] ?? false) ? true : null,
+            'screenshot_format' => isset($options['format']) ? $format : null,
+            'proxy_country' => $options['proxy_country'] ?? null,
+            'steps' => $this->encodeSteps($options['steps'] ?? null),
+            'session' => $options['session'] ?? null,
+        ], true);
+
+        return Screenshot::fromResponse($response['body'], $response['headers'], $response['sessionChanged']);
     }
 
     /**
@@ -672,10 +720,14 @@ final class Client
     }
 
     /**
+     * POST $path with $params as the query string, retrying transient
+     * failures. A non-2xx answer throws its typed exception, except, with
+     * $acceptOriginImage, the target's own 404/410 delivered as an image.
+     *
      * @param array<string,mixed> $params
-     * @return array{status:int,body:string,sessionChanged:bool}
+     * @return array{status:int,body:string,headers:array<string,string>,sessionChanged:bool}
      */
-    private function request(string $path, array $params): array
+    private function request(string $path, array $params, bool $acceptOriginImage = false): array
     {
         $url = $this->baseUrl . $path . '?' . $this->buildQuery($params);
         $headers = [
@@ -701,15 +753,55 @@ final class Client
                 $responseHeaders[strtolower((string) $name)] = is_array($value) ? implode(', ', $value) : (string) $value;
             }
 
-            if ($status >= 200 && $status < 300) {
+            if (($status >= 200 && $status < 300)
+                || ($acceptOriginImage && $this->isOriginImage($status, $responseHeaders))) {
                 // A sticky session call answered through another IP than the session's.
                 $sessionChanged = trim($responseHeaders['x-session-changed'] ?? '') === 'true';
 
-                return ['status' => $status, 'body' => $body, 'sessionChanged' => $sessionChanged];
+                return [
+                    'status' => $status,
+                    'body' => $body,
+                    'headers' => $responseHeaders,
+                    'sessionChanged' => $sessionChanged,
+                ];
             }
 
             throw $this->errorForStatus($status, $body, $responseHeaders);
         }
+    }
+
+    /**
+     * True for the target's own 404/410 page delivered as an image (a
+     * screenshot of its not-found page, marked with X-Origin-Status): a
+     * result, not an error.
+     *
+     * @param array<string,string> $headers lowercase header names
+     */
+    private function isOriginImage(int $status, array $headers): bool
+    {
+        return in_array($status, [404, 410], true)
+            && ($headers['x-origin-status'] ?? '') !== ''
+            && str_starts_with(strtolower(trim($headers['content-type'] ?? '')), 'image/');
+    }
+
+    /**
+     * The screenshot format asked for ('png' when not given; 'jpg' is read as
+     * 'jpeg'), checked before the call is sent.
+     */
+    private function screenshotFormat(?string $format): string
+    {
+        $asked = match (strtolower(trim($format ?? 'png'))) {
+            'png' => 'png',
+            'jpeg', 'jpg' => 'jpeg',
+            default => null,
+        };
+        if ($asked === null) {
+            throw new ScrapeUnblockerException(
+                "Screenshot format must be 'png' or 'jpeg' (or 'jpg'), not '{$format}'."
+            );
+        }
+
+        return $asked;
     }
 
     /**
