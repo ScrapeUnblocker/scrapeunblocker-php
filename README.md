@@ -208,7 +208,13 @@ $local = $su->googleLocal('coffee shops in chicago', ['proxy_country' => 'US', '
 foreach ($local['results'] as $biz) {
     echo "{$biz['name']} {$biz['rating']} {$biz['address']}\n";
 }
+
+// More results: up to 10 pages (~20 businesses each), merged without repeats
+$more = $su->googleLocal('coffee shops in chicago', ['proxy_country' => 'US', 'pages' => 3]);
+echo "{$more['pagesFetched']} pages billed\n";
 ```
+
+Each page that returned new businesses is billed as one request (`pagesFetched`); a search can run out of results before `pages`.
 
 ## Google Images
 

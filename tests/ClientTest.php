@@ -292,6 +292,18 @@ final class ClientTest extends TestCase
         $this->assertStringContainsString('keyword=coffee', $this->urls[0]);
         $this->assertStringContainsString('proxy_country=US', $this->urls[0]);
         $this->assertStringContainsString('gl=us', $this->urls[0]);
+        $this->assertStringNotContainsString('pages=', $this->urls[0]);
+    }
+
+    public function testGoogleLocalSendsPages(): void
+    {
+        $client = $this->client([['status' => 200, 'body' => json_encode(['results' => [], 'pagesFetched' => 3])]]);
+        $out = $client->googleLocal('coffee shops in chicago', ['proxy_country' => 'US', 'pages' => 3]);
+
+        $this->assertSame(3, $out['pagesFetched']);
+        $this->assertStringContainsString('pages=3', $this->urls[0]);
+        $this->assertStringContainsString('proxy_country=US', $this->urls[0]);
+        $this->assertStringNotContainsString('gl=', $this->urls[0]);
     }
 
     public function testGoogleImagesTargetsImagesEndpoint(): void

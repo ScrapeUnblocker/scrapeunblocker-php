@@ -40,7 +40,7 @@ final class Client
     use PluginsTrait;
 
     private const DEFAULT_BASE_URL = 'https://api.scrapeunblocker.com';
-    private const VERSION = '0.24.0';
+    private const VERSION = '0.25.0';
     private const API_KEY_HEADER = 'x-scrapeunblocker-key';
     private const RETRYABLE = [429, 502, 503, 504];
 
@@ -411,9 +411,13 @@ final class Client
     /**
      * Search Google Local (Maps) and return the businesses as an array.
      *
-     * Returns up to ~20 businesses, each with name, rating, reviews, price,
-     * category, address, hours and a top review snippet. Local results are
-     * location-sensitive - set 'proxy_country' (and optionally 'gl').
+     * Returns ~20 businesses per page, each with name, rating, reviews,
+     * price, category, address, hours and a top review snippet. Local results
+     * are location-sensitive - set 'proxy_country' (and optionally 'gl').
+     * 'pages' (1-10, default 1) fetches more result pages, merged into one
+     * 'results' list without repeats; each page that returned new businesses
+     * is billed as one request, see 'pagesFetched'. A search can run out of
+     * results before 'pages'.
      */
     public function googleLocal(string $keyword, array $options = []): array
     {
@@ -422,6 +426,7 @@ final class Client
             'proxy_country' => $options['proxy_country'] ?? null,
             'hl' => $options['hl'] ?? null,
             'gl' => $options['gl'] ?? null,
+            'pages' => $options['pages'] ?? null,
         ]);
     }
 
