@@ -324,6 +324,23 @@ final class ClientTest extends TestCase
         $this->assertStringNotContainsString('gl=', $this->urls[0]);
     }
 
+    public function testGoogleLensSendsTabAndFullUrls(): void
+    {
+        $client = $this->client([
+            ['status' => 200, 'body' => json_encode(['exactMatches' => [], 'totalMatches' => 0])],
+            ['status' => 200, 'body' => json_encode(['visualMatches' => []])],
+        ]);
+        $out = $client->googleLens('https://example.com/photo.jpg', ['tab' => 'exact', 'full_urls' => true]);
+        $client->googleLens('https://example.com/photo.jpg');
+
+        $this->assertSame([], $out['exactMatches']);
+        $this->assertStringContainsString('/images/google-lens?', $this->urls[0]);
+        $this->assertStringContainsString('tab=exact', $this->urls[0]);
+        $this->assertStringContainsString('full_urls=true', $this->urls[0]);
+        $this->assertStringNotContainsString('tab=', $this->urls[1]);
+        $this->assertStringNotContainsString('full_urls=', $this->urls[1]);
+    }
+
     public function testGoogleImagesTargetsImagesEndpoint(): void
     {
         $client = $this->client([['status' => 200, 'body' => json_encode(['results' => []])]]);
