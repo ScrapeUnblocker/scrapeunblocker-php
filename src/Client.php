@@ -40,7 +40,7 @@ final class Client
     use PluginsTrait;
 
     private const DEFAULT_BASE_URL = 'https://api.scrapeunblocker.com';
-    private const VERSION = '0.25.0';
+    private const VERSION = '0.26.0';
     private const API_KEY_HEADER = 'x-scrapeunblocker-key';
     private const RETRYABLE = [429, 502, 503, 504];
 
@@ -380,10 +380,20 @@ final class Client
      * results and 'topAds' / 'bottomAds' (title, real url, description,
      * position, displayedUrl, domain, favicon, sitelinks; organic adds source,
      * date, rating, richSnippet and thumbnail, ads advertiser), 'aiOverview',
-     * 'totalResults', and the first page's other blocks: peopleAlsoAsk,
-     * relatedSearches, relatedSearchLinks, knowledgeGraph, topStories, videos,
-     * localResults, shoppingResults and spellingCorrection (each empty or null
-     * when Google shows none).
+     * 'totalResults', the 'proxyCountry' and 'language' actually used, and the
+     * first page's other blocks: peopleAlsoAsk, relatedSearches,
+     * relatedSearchLinks, knowledgeGraph, topStories, videos (title, url,
+     * platform, channel, date, duration, views), shortVideos (title, url,
+     * platform, channel, duration), images (title, url of the page, source,
+     * imageUrl), discussions (social posts and forum threads: title, url,
+     * platform, author, date, publishedAt, engagement, duration),
+     * localResults, relatedWebsites (title, url, domain, source, ...), hotels
+     * (name, price, priceRaw, currency, rating, ratingMax, reviews, stars,
+     * source, url, ...), shoppingResults, sponsoredProducts (shopping ads: the
+     * shoppingResults fields plus domain; url is null because an ad links
+     * through Google's click tracker) and spellingCorrection (each empty or
+     * null when Google shows none). Every block is read the same way whatever
+     * 'language' the page is in.
      * The 'captcha_pause' option is kept for compatibility; the API ignores it.
      *
      * 'full_urls' => true waits until Google gives out every result's real
@@ -391,10 +401,19 @@ final class Client
      * ones up to about 40 seconds after the search. Without it the call
      * returns sooner, and a result whose link has not come yet has the site's
      * home page as its 'url' (or a Google redirect link when Google shows no
-     * site). With it, the call takes up to about 40 seconds longer. Billed
-     * the same.
+     * site). With it, the call takes up to about 40 seconds longer, and the
+     * links of the page's video, short video, discussion and related-website
+     * cards are followed to the real page as well. Billed the same.
      *
-     * @param array{proxy_country?:string,pages_to_check?:int,wait_after_load?:int,captcha_pause?:int,full_urls?:bool} $options
+     * 'language' is the language of the Google interface, as a language code:
+     * 'de', 'fr', 'pt-BR', 'zh-TW' (Google's hl). English when omitted. It is
+     * more than the labels: Google ranks by it too, so 'language' => 'de'
+     * with 'proxy_country' => 'DE' returns what a German user sees (German
+     * Wikipedia, the brand's German accounts). The response's 'language' says
+     * which language was used. A value that is not a language code throws
+     * ValidationException (422).
+     *
+     * @param array{proxy_country?:string,pages_to_check?:int,wait_after_load?:int,captcha_pause?:int,full_urls?:bool,language?:string} $options
      */
     public function serp(string $keyword, array $options = []): array
     {
@@ -405,6 +424,7 @@ final class Client
             'wait_after_load' => ($options['wait_after_load'] ?? 0) ?: null,
             'captcha_pause' => ($options['captcha_pause'] ?? 0) ?: null,
             'full_urls' => ($options['full_urls'] ?? false) ? true : null,
+            'language' => $options['language'] ?? null,
         ]);
     }
 

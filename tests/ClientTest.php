@@ -267,6 +267,24 @@ final class ClientTest extends TestCase
         $this->assertStringContainsString('/serpApi', $this->urls[0]);
         $this->assertStringContainsString('pages_to_check=2', $this->urls[0]);
         $this->assertStringNotContainsString('full_urls', $this->urls[0]);
+        $this->assertStringNotContainsString('language', $this->urls[0]);
+    }
+
+    public function testSerpSendsLanguageOnlyWhenSet(): void
+    {
+        $client = $this->client([
+            ['status' => 200, 'body' => json_encode(['organic' => [], 'language' => 'de'])],
+            ['status' => 200, 'body' => json_encode(['organic' => []])],
+        ]);
+        $out = $client->serp('hello world', ['proxy_country' => 'DE', 'language' => 'de']);
+        $client->serp('hello world');
+
+        $this->assertSame('de', $out['language']);
+        parse_str((string) parse_url($this->urls[0], PHP_URL_QUERY), $first);
+        parse_str((string) parse_url($this->urls[1], PHP_URL_QUERY), $second);
+        $this->assertSame('de', $first['language'] ?? null);
+        $this->assertSame('DE', $first['proxy_country'] ?? null);
+        $this->assertArrayNotHasKey('language', $second);
     }
 
     public function testSerpSendsFullUrlsOnlyWhenTrue(): void
