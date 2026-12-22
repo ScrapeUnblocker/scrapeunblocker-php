@@ -171,12 +171,10 @@ final class PluginsTest extends TestCase
         $this->assertSame([['job_type', 'hourly'], ['sort', 'recency'], ['details', 'true']], $this->query());
     }
 
-    public function testSmythsAndWish(): void
+    public function testSmythsSearch(): void
     {
         $client = $this->client();
         $client->smythsSearch('lego', ['max_results' => 24]);
-        $client->wishSearch('phone case', ['page' => 2]);
         $this->assertSame([['mode', 'search'], ['query', 'lego'], ['max_results', '24']], $this->query());
-        $this->assertSame([['query', 'phone case'], ['page', '2']], $this->query(1));
     }
 }

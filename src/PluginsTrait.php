@@ -964,68 +964,6 @@ trait PluginsTrait
     }
 
     /**
-     * Scrape Wish product search.
-     *
-     * Searches Wish (wish.com) for `query` and returns `products`: `id`, `name`, `url`, `price`,
-     * `originalPrice` (crossed-out price, when discounted), `currency`, `priceText`, `priceUsd`
-     * (Wish's USD value, comparable across markets), `shipping`, `rating`, `ratingCount`,
-     * `numBought`, `inventory`, `colors`, `sizes`, `merchant` (`id`, `name`, `rating`,
-     * `ratingCount`, `feedback`, `country`), `originCountry`, `shipsFrom`, `tileText`,
-     * `isWishPick`, `position`, `image` and `thumbnail`, plus `totalResults` and `nextPage`. Wish
-     * shows the catalogue and prices of the request's country (`proxy_country`, default US).
-     * Collects up to `max_results` from `page` on, billed one unit per page.
-     *
-     * @param string $query What to search for, e.g. 'yoga mat' or 'phone case', or a
-     * wish.com/search/... link.
-     * @param array{page?: int, max_results?: int, proxy_country?: string} $options
-     *   - page: 1-based results page to start from (1-300, up to 30 products per page). API
-     * default: 1.
-     *   - max_results: Products to collect across pages, 1-300. Each page fetched is billed one
-     * unit. API default: 30.
-     *   - proxy_country: Proxy country the request is sent from (ISO-2, e.g. 'US', 'GB', 'DE').
-     * Wish shows the catalogue, prices and currency of that country. Default 'US' (prices in USD).
-     * @return array<mixed>
-     * Calls POST /marketplace/wish-search.
-     */
-    public function wishSearch(string $query, array $options = []): array
-    {
-        return $this->postJson('/marketplace/wish-search', [
-            'query' => $query,
-            'page' => $options['page'] ?? null,
-            'max_results' => $options['max_results'] ?? null,
-            'proxy_country' => $options['proxy_country'] ?? null,
-        ]);
-    }
-
-    /**
-     * Scrape one Wish product.
-     *
-     * One Wish (wish.com) product as JSON: `id`, `name`, `url`, `price` (cheapest available
-     * variant), `originalPrice`, `currency`, `priceUsd`, `priceRange`, `shipping`, `inStock`,
-     * `rating`, `ratingCount`, `description`, `attributes`, `badges`, `images`, `merchant` (`id`,
-     * `name`, `handle`, `rating`, `ratingCount`, `tier`), `shipsFrom`, `shipsTo`,
-     * `deliveryEstimate`, `returnPolicy`, `variants` (`id`, `color`, `size`, `price`,
-     * `originalPrice`, `priceUsd`, `shipping`, `inventory`, `available`) and `topReviews`
-     * (`rating`, `comment`, `date`, `variant`, `upvotes`, `country`; no reviewer names). Prices
-     * are those of the request's country (`proxy_country`, default US). One unit per call.
-     *
-     * @param string $product A Wish product id ('5f96ad46b3f6480c7b9d7b52') or a product link
-     * (https://www.wish.com/product/..., /c/...).
-     * @param array{proxy_country?: string} $options
-     *   - proxy_country: Proxy country the request is sent from (ISO-2, e.g. 'US', 'GB', 'DE').
-     * Wish shows the catalogue, prices and currency of that country. Default 'US' (prices in USD).
-     * @return array<mixed>
-     * Calls POST /marketplace/wish-product.
-     */
-    public function wishProduct(string $product, array $options = []): array
-    {
-        return $this->postJson('/marketplace/wish-product', [
-            'product' => $product,
-            'proxy_country' => $options['proxy_country'] ?? null,
-        ]);
-    }
-
-    /**
      * Search TikTok Shop products by keyword or category.
      *
      * Lists TikTok Shop (US) products for a keyword (`q`) or a category (`category`, URL or id).
